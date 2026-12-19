@@ -50,11 +50,17 @@ git fetch -q --depth=1 stable "refs/tags/$TABAN:refs/tags/$TABAN"
 git fetch -q --depth=1 stable "refs/tags/$HEDEF:refs/tags/$HEDEF"
 git fetch -q --depth=1 gm5 "refs/heads/$FORK_DAL:refs/remotes/gm5/$FORK_DAL"
 
-# 2) shamrock agacinin farki
-git diff --binary "$TABAN" "gm5/$FORK_DAL" > ../msm89x7-degisiklikleri.diff
+# 2) shamrock agacinin farki - sadece MSM8952/shamrock icin gerekenler
+#    (diger cihazlarin dts dosyalari ve 32 bit arm haric; yeniden adlandirma algilama kapali)
+DTSQ=arch/arm64/boot/dts/qcom
+git diff --no-renames --binary "$TABAN" "gm5/$FORK_DAL" -- . \
+    ':(exclude)arch/arm' ':(exclude)arch/arm64/boot/dts' ':(exclude)Documentation' \
+    ':(exclude)MAINTAINERS' > ../msm89x7-degisiklikleri.diff
+git diff --no-renames --binary "$TABAN" "gm5/$FORK_DAL" -- \
+    "$DTSQ/msm8952*" "$DTSQ/*shamrock*" "$DTSQ/pm8950*" "$DTSQ/pmi8950*" \
+    >> ../msm89x7-degisiklikleri.diff
 N=$(grep -c '^diff --git' ../msm89x7-degisiklikleri.diff || true)
-ts "msm89x7 farki: $N dosya"
-[ "$N" -gt 3000 ] && ts "UYARI: fark cok buyuk; agac $TABAN uzerine kurulu olmayabilir"
+ts "msm89x7 farki (filtreli): $N dosya"
 
 # 3) yeni surume uygula
 DAL=gm5plus-${HEDEF#v}
@@ -62,13 +68,26 @@ git reset -q --hard; git clean -qfdx
 git checkout -q -B "$DAL" "$HEDEF"
 ts "$HEDEF uzerine uygulaniyor"
 if ! git apply --3way --index ../msm89x7-degisiklikleri.diff 2> ../uygulama.log; then
-    ts "CAKISMA var. Liste: $PROJE/cakismalar.txt"
-    git diff --name-only --diff-filter=U > ../cakismalar.txt
-    grep -E "^error|conflict" ../uygulama.log | head -40
-    cat ../cakismalar.txt
-    ts "Durdu. cakismalar.txt ve uygulama.log ciktisini Claude'a gonder."
-    exit 2
+    if git diff --name-only --diff-filter=U | grep -q .; then
+        git diff --name-only --diff-filter=U > ../cakismalar.txt
+        ts "CAKISMA: $(wc -l < ../cakismalar.txt) dosya (icinde <<<<<<< isaretleri var)"
+    else
+        # 3 yollu birlestirme hic baslamadiysa: uyanlari uygula, uymayanlari .rej olarak birak
+        git reset -q --hard; git clean -qfdx
+        git apply --reject --index ../msm89x7-degisiklikleri.diff 2> ../uygulama.log || true
+        find . -name '*.rej' -not -path './.git/*' | sed 's#^\./##; s#\.rej$##' > ../cakismalar.txt
+        ts "UYMAYAN: $(wc -l < ../cakismalar.txt) dosya (*.rej)"
+    fi
+    if [ -s ../cakismalar.txt ]; then
+        cat ../cakismalar.txt
+        ts "Durdu. Claude'a gonder:  cat $PROJE/cakismalar.txt; grep -E '^error' $PROJE/uygulama.log | head -30"
+        exit 2
+    fi
 fi
+# shamrock dtb'sini Makefile'a ekle (diger cihazlarinkini almadik)
+grep -q msm8952-generalmobile-shamrock.dtb "$DTSQ/Makefile" ||
+    echo 'dtb-$(CONFIG_ARCH_QCOM)	+= msm8952-generalmobile-shamrock.dtb' >> "$DTSQ/Makefile"
+git add -A
 git commit -qm "msm89x7 (MSM8952/shamrock) degisiklikleri $TABAN -> $HEDEF"
 
 # 4) bizim yamalar
@@ -89,7 +108,7 @@ M="make -C kaynak O=$PROJE/build ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$
 ts "ayarlar ($HEDEF yeni secenekleri varsayilanla)"
 $M olddefconfig >/dev/null
 ts "derleniyor ($(nproc) cekirdek)"
-$M Image.gz dtbs modules
+$M Image.gz qcom/msm8952-generalmobile-shamrock.dtb modules
 rm -rf cikti; mkdir -p cikti
 cp build/arch/arm64/boot/Image.gz cikti/
 cp build/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dtb cikti/
