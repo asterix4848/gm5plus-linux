@@ -225,6 +225,10 @@ amixer -c0 cset name="Speaker Switch" on
 
 Telefondan alınan görüntüler [`docs/ekran/`](docs/ekran/) klasöründe.
 
+<img src="docs/ekran/arka-kamera-ornek.jpg" width="300" alt="Arka kamera ornek">
+
+<img src="docs/ekran/telefon-panel.png" width="300" alt="Telefonda panel">
+
 ## Ölçümler
 
 | Test | Sonuç |
