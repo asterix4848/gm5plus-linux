@@ -1,0 +1,6 @@
+# linux-generalmobile-shamrock icin eklenen ayarlar
+# Panel (dijing,otm1901a) LAB/IBB regulatorunu bekler; bu olmadan ekran acilmaz.
+CONFIG_REGULATOR_QCOM_LABIBB=y
+# On kamera (Samsung S5K3L2) - kernel/0002 yamasiyla gelen surucu
+CONFIG_VIDEO_S5K3L2=m
+CONFIG_V4L2_CCI_I2C=m

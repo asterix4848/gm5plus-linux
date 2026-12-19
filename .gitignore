@@ -1,0 +1,6 @@
+*.so
+*.mbn
+*.mdt
+*.b0?
+*.env
+__pycache__/

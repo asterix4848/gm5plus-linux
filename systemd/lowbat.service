@@ -1,0 +1,6 @@
+[Unit]
+Description=Low battery check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lowbat.sh

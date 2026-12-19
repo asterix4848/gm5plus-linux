@@ -1,0 +1,249 @@
+diff --git a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
+index b9a622e..f8f3ea6 100644
+--- a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
++++ b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
+@@ -111,12 +111,28 @@ touch_avdd_vreg: touch-avdd-regulator {
+ 	battery: battery {
+ 		compatible = "simple-battery";
+ 
+-		charge-term-current-microamp = <100000>;
+-		charge-full-design-microamp-hours = <3100000>;
+-		constant-charge-current-max-microamp = <3000000>;
++		/*
++		 * Replacement Xiaomi BN62 pack: Li-ion polymer HV cell,
++		 * 3.87 V nominal, 4.45 V charge limit, 5900 mAh rated.
++		 * Float stays at 4.4 V, below the cell's limit.
++		 */
++		charge-term-current-microamp = <150000>;
++		charge-full-design-microamp-hours = <5900000>;
++		constant-charge-current-max-microamp = <2000000>;
+ 		constant-charge-voltage-max-microvolt = <4400000>;
+ 		voltage-min-design-microvolt = <3400000>;
+ 		voltage-max-design-microvolt = <4400000>;
++		factory-internal-resistance-micro-ohms = <150000>;
++
++		/* typical 4.4 V (LiHV) open circuit voltage curve */
++		ocv-capacity-celsius = <25>;
++		ocv-capacity-table-0 = <4380000 100>, <4320000 95>, <4260000 90>,
++				       <4200000 85>, <4150000 80>, <4100000 75>,
++				       <4050000 70>, <4000000 65>, <3950000 60>,
++				       <3910000 55>, <3870000 50>, <3840000 45>,
++				       <3820000 40>, <3800000 35>, <3780000 30>,
++				       <3760000 25>, <3740000 20>, <3710000 15>,
++				       <3690000 10>, <3630000 5>, <3400000 0>;
+ 	};
+ 
+ 	usb_vbus: extcon-usb-dummy {
+@@ -423,12 +439,16 @@ &pmi8950_haptics {
+ 
+ &pmi8950_smbcharger {
+ 	monitored-battery = <&battery>;
++	/* worn USB connector: APSD often reports an unknown port */
++	qcom,unknown-port-current-microamp = <1000000>;
+ 
+ 	status = "okay";
+ };
+ 
+ &pmi8950_fg {
+ 	monitored-battery = <&battery>;
++	/* the cell is also charged externally, outside the FG sense path */
++	qcom,soc-from-voltage;
+ 	power-supplies = <&pmi8950_smbcharger>;
+ 
+ 	status = "okay";
+diff --git a/drivers/power/supply/pmi8994_fg.c b/drivers/power/supply/pmi8994_fg.c
+index bc30049..9ebd675 100644
+--- a/drivers/power/supply/pmi8994_fg.c
++++ b/drivers/power/supply/pmi8994_fg.c
+@@ -12,6 +12,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/types.h>
+ #include <linux/wait.h>
+@@ -86,6 +87,17 @@ struct pmi8994_fg_chip {
+ 	bool no_delayed_release;
+ 	struct workqueue_struct *sram_wq;
+ 	struct delayed_work sram_release_access_work;
++
++	/*
++	 * Estimate state of charge from the (IR-compensated) battery voltage
++	 * and the monitored-battery OCV table instead of the FG's own SOC.
++	 * Needed when the cell is (also) charged outside the PMIC sense path,
++	 * e.g. by an external charger wired to the cell, where the FG's
++	 * coulomb counter never sees the charge and stays at 0%.
++	 */
++	bool soc_from_voltage;
++	struct power_supply_battery_info *batt_info;
++	int last_soc;
+ };
+ 
+ /************************
+@@ -421,11 +433,55 @@ static int pmi8994_fg_sram_write(struct pmi8994_fg_chip *chip,
+  * @param val Pointer to store value at
+  * @return int 0 on success, negative errno on error
+  */
++static int pmi8994_fg_get_voltage(struct pmi8994_fg_chip *chip, int *val);
++static int pmi8994_fg_get_current(struct pmi8994_fg_chip *chip, int *val);
++
++/**
++ * @brief pmi8994_fg_capacity_from_voltage() - Estimate SOC from the OCV table
++ *
++ * @param chip Pointer to chip
++ * @param val Pointer to store value at
++ * @return int 0 on success, negative errno on error
++ */
++static int pmi8994_fg_capacity_from_voltage(struct pmi8994_fg_chip *chip, int *val)
++{
++	struct power_supply_battery_info *info = chip->batt_info;
++	int uv, ua, r_uohm, cap, ret;
++	s64 ocv;
++
++	ret = pmi8994_fg_get_voltage(chip, &uv);
++	if (ret)
++		return ret;
++	ret = pmi8994_fg_get_current(chip, &ua);
++	if (ret)
++		ua = 0;
++
++	/* current is positive while charging: remove the IR drop/rise */
++	r_uohm = info->factory_internal_resistance_uohm > 0 ?
++		 info->factory_internal_resistance_uohm : 150000;
++	ocv = (s64)uv - div_s64((s64)ua * r_uohm, 1000000);
++
++	cap = power_supply_batinfo_ocv2cap(info, (int)ocv, 25);
++	if (cap < 0)
++		return cap;
++	cap = clamp(cap, 0, 100);
++
++	/* light smoothing so the value does not jump with load changes */
++	if (chip->last_soc >= 0)
++		cap = DIV_ROUND_CLOSEST(chip->last_soc * 3 + cap, 4);
++	chip->last_soc = cap;
++	*val = cap;
++	return 0;
++}
++
+ static int pmi8994_fg_get_capacity(struct pmi8994_fg_chip *chip, int *val)
+ {
+ 	u8 cap[2];
+ 	int ret;
+ 
++	if (chip->soc_from_voltage)
++		return pmi8994_fg_capacity_from_voltage(chip, val);
++
+ 	ret = pmi8994_fg_read(chip, cap, BATT_MONOTONIC_SOC, 2);
+ 	if (ret) {
+ 		dev_err(chip->dev, "Failed to read capacity: %d", ret);
+@@ -1046,6 +1102,17 @@ static int pmi8994_fg_probe(struct platform_device *pdev)
+ 		return PTR_ERR(chip->batt_psy);
+ 	}
+ 
++	chip->last_soc = -1;
++	if (device_property_read_bool(chip->dev, "qcom,soc-from-voltage")) {
++		ret = power_supply_get_battery_info(chip->batt_psy, &chip->batt_info);
++		if (!ret && chip->batt_info->ocv_table_size[0] > 0) {
++			chip->soc_from_voltage = true;
++			dev_info(chip->dev, "Using voltage based state of charge\n");
++		} else {
++			dev_warn(chip->dev, "soc-from-voltage needs an OCV table in monitored-battery\n");
++		}
++	}
++
+ 	platform_set_drvdata(pdev, chip);
+ 
+ 	/* Initialize SRAM */
+diff --git a/drivers/power/supply/qcom-smbchg.c b/drivers/power/supply/qcom-smbchg.c
+index 3cd63bd..b9f5694 100644
+--- a/drivers/power/supply/qcom-smbchg.c
++++ b/drivers/power/supply/qcom-smbchg.c
+@@ -1223,6 +1223,36 @@ static void smbchg_detect_work(struct work_struct *work)
+ 		    chip->data->smbchg_lite)
+ 			mod_delayed_work(system_percpu_wq, &chip->hvdcp_det_work,
+ 					 msecs_to_jiffies(SMBCHG_HVDCP_NOTIFY_MS));
++	} else if (usb_present && chip->unknown_port_ua &&
++		   (usb_type == POWER_SUPPLY_USB_TYPE_UNKNOWN ||
++		    (usb_type == POWER_SUPPLY_USB_TYPE_SDP &&
++		     chip->sdp_ilim_ua <= smbchg_lc_ilim_options[0]))) {
++		/*
++		 * APSD could not classify the port (e.g. a worn connector
++		 * whose D+/D- do not make contact, which also shows up as a
++		 * bogus SDP), so nothing would lift the 100 mA default. If the
++		 * board asks for it, let AICL find a safe limit up to
++		 * unknown_port_ua: AICL lowers the current as soon as VBUS
++		 * starts to collapse, so a weak source is not overloaded.
++		 * A real USB host that enumerates the gadget still sets its
++		 * negotiated budget through set_property later.
++		 */
++		ret = smbchg_usb_aicl_enable(chip, chip->unknown_port_ua);
++		if (ret) {
++			dev_err(chip->dev, "Failed to enable AICL: %pe\n",
++				ERR_PTR(ret));
++			return;
++		}
++		ret = smbchg_usb_enable(chip, true);
++		if (ret) {
++			dev_err(chip->dev,
++				"Failed to enable USB charge path: %pe\n",
++				ERR_PTR(ret));
++			return;
++		}
++		dev_info(chip->dev, "Unclassified USB port (%s), AICL up to %u uA\n",
++			 usb_type == POWER_SUPPLY_USB_TYPE_SDP ? "SDP" : "unknown",
++			 chip->unknown_port_ua);
+ 	} else if (usb_present && usb_type == POWER_SUPPLY_USB_TYPE_SDP) {
+ 		/*
+ 		 * Apply the budget the USB gadget negotiated with the host
+@@ -1752,7 +1782,23 @@ static int smbchg_set_property(struct power_supply *psy,
+ 			    POWER_SUPPLY_USB_TYPE_SDP)
+ 				return -EPERM;
+ 
+-			ret = smbchg_usb_set_ilim(chip, chip->sdp_ilim_ua);
++			if (chip->unknown_port_ua &&
++			    chip->sdp_ilim_ua <= smbchg_lc_ilim_options[0]) {
++				/*
++				 * No host has configured the gadget (a wall
++				 * charger misdetected as SDP sends no SOFs,
++				 * so the gadget reports 100 mA and then a
++				 * 2 mA "suspend"). Keep AICL in charge
++				 * instead of throttling or suspending the
++				 * charge path. A real host that configures
++				 * the gadget reports 500 mA and is honoured.
++				 */
++				ret = smbchg_usb_aicl_enable(chip, chip->unknown_port_ua);
++				if (!ret)
++					ret = smbchg_usb_enable(chip, true);
++			} else {
++				ret = smbchg_usb_set_ilim(chip, chip->sdp_ilim_ua);
++			}
+ 		}
+ 		if (ret > 0)
+ 			ret = 0;
+@@ -2041,6 +2087,8 @@ static int smbchg_probe(struct platform_device *pdev)
+ 
+ 	spin_lock_init(&chip->sec_access_lock);
+ 	chip->sdp_ilim_ua = smbchg_lc_ilim_options[0];
++	of_property_read_u32(chip->dev->of_node, "qcom,unknown-port-current-microamp",
++			     &chip->unknown_port_ua);
+ 	mutex_init(&chip->otg_lock);
+ 	INIT_DELAYED_WORK(&chip->otg_reset_work, smbchg_otg_reset_work);
+ 	INIT_DELAYED_WORK(&chip->detect_work, smbchg_detect_work);
+diff --git a/drivers/power/supply/qcom-smbchg.h b/drivers/power/supply/qcom-smbchg.h
+index e65b334..983a80f 100644
+--- a/drivers/power/supply/qcom-smbchg.h
++++ b/drivers/power/supply/qcom-smbchg.h
+@@ -302,6 +302,12 @@ struct smbchg_chip {
+ 	struct delayed_work hvdcp_det_work;
+ 	bool hvdcp_active;
+ 
++	/*
++	 * Input current limit (uA) to let AICL settle at when the port type
++	 * is UNKNOWN (worn connector: D+/D- detection fails). 0 = disabled.
++	 */
++	u32 unknown_port_ua;
++
+ 	/* Downstream enable_irq_wake() interrupts, armed in system suspend */
+ 	int wake_irqs[16];
+ 	int num_wake_irqs;
