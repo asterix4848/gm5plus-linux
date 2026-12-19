@@ -1,6 +1,6 @@
 diff -Naur a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
 --- a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts	2026-12-19 07:41:01.289883466 +0300
-+++ b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts	2026-12-19 07:41:01.291546466 +0300
++++ b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts	2026-12-19 08:31:13.995802069 +0300
 @@ -534,6 +534,15 @@
  				remote-endpoint = <&rear_cam_ep>;
  			};
@@ -17,7 +17,7 @@ diff -Naur a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/
  	};
  };
  
-@@ -577,9 +586,36 @@
+@@ -577,9 +586,38 @@
  };
  
  &cci_i2c1 {
@@ -31,6 +31,8 @@ diff -Naur a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/
 +
 +		clocks = <&gcc GCC_CAMSS_MCLK1_CLK>;
 +		clock-frequency = <24000000>;
++		assigned-clocks = <&gcc GCC_CAMSS_MCLK1_CLK>;
++		assigned-clock-rates = <24000000>;
 +
 +		pinctrl-0 = <&cam_sensor_front_default>, <&camss_mclk1_default>;
 +		pinctrl-names = "default";
@@ -57,7 +59,7 @@ diff -Naur a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/
  };
  
  &wcd_codec {
-@@ -833,6 +869,13 @@
+@@ -833,6 +871,13 @@
  		function = "gpio";
  		drive-strength = <2>;
  		bias-disable;
@@ -104,8 +106,8 @@ diff -Naur a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
  obj-$(CONFIG_VIDEO_S5K6A3) += s5k6a3.o
 diff -Naur a/drivers/media/i2c/s5k3l2.c b/drivers/media/i2c/s5k3l2.c
 --- a/drivers/media/i2c/s5k3l2.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/drivers/media/i2c/s5k3l2.c	2026-12-19 07:41:01.301160168 +0300
-@@ -0,0 +1,850 @@
++++ b/drivers/media/i2c/s5k3l2.c	2026-12-19 08:31:13.997368826 +0300
+@@ -0,0 +1,857 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Samsung S5K3L2 13MP image sensor driver (front camera of the
@@ -817,6 +819,13 @@ diff -Naur a/drivers/media/i2c/s5k3l2.c b/drivers/media/i2c/s5k3l2.c
 +				     "failed to get MCLK clock\n");
 +
 +	freq = clk_get_rate(s5k3l2->mclk);
++	if (freq != S5K3L2_MCLK_FREQ_24MHZ) {
++		/* MSM8952 MCLK1 defaults to 19.2 MHz; the vendor tables need 24 MHz */
++		ret = clk_set_rate(s5k3l2->mclk, S5K3L2_MCLK_FREQ_24MHZ);
++		if (ret)
++			dev_warn(s5k3l2->dev, "cannot set MCLK to 24 MHz: %d\n", ret);
++		freq = clk_get_rate(s5k3l2->mclk);
++	}
 +	if (freq != S5K3L2_MCLK_FREQ_24MHZ)
 +		return dev_err_probe(s5k3l2->dev, -EINVAL,
 +				     "MCLK clock frequency %lu is not supported\n",
