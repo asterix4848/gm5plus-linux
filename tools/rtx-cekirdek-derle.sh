@@ -22,9 +22,9 @@ if [ "$1" != "--derle" ]; then
     echo "== Gerekli paketler (sudo sifresi sorulabilir)"
     sudo apt-get update -qq
     sudo apt-get install -y -qq git build-essential bc bison flex libssl-dev libelf-dev \
-        clang lld llvm python3 cpio kmod rsync dwarves zstd pahole 2>/dev/null ||
+        gcc-aarch64-linux-gnu python3 cpio kmod rsync dwarves zstd pahole 2>/dev/null ||
     sudo apt-get install -y -qq git build-essential bc bison flex libssl-dev libelf-dev \
-        clang lld llvm python3 cpio kmod rsync dwarves zstd
+        gcc-aarch64-linux-gnu python3 cpio kmod rsync dwarves zstd
     cp "$0" "$PROJE/derle.sh" 2>/dev/null || true
     [ -f "$PROJE/config-shamrock" ] || { echo "!! $PROJE/config-shamrock yok; once Dell'den kopyala"; exit 1; }
     echo "== Derleme arka planda basliyor. Izlemek icin:"
@@ -84,7 +84,8 @@ done
 cd ..
 mkdir -p build
 cp config-shamrock build/.config
-M="make -C kaynak O=$PROJE/build ARCH=arm64 LLVM=1 -j$(nproc)"
+# Ubuntu 22.04'teki clang 14 yeni cekirdek icin eski (en az 15 gerekir); GCC capraz derleyici kullaniliyor
+M="make -C kaynak O=$PROJE/build ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)"
 ts "ayarlar ($HEDEF yeni secenekleri varsayilanla)"
 $M olddefconfig >/dev/null
 ts "derleniyor ($(nproc) cekirdek)"
