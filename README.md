@@ -1,14 +1,15 @@
 # GM 5 Plus (shamrock) üzerinde postmarketOS — mainline Linux
 
-General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 7.1** çalıştıran,
+General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 7.3.8** çalıştıran,
 7/24 açık küçük bir ev sunucusuna çevirme notları, betikleri ve düzeltmeleri.
 
 > **English summary:** Notes, fixes and helper scripts for running postmarketOS with a
-> mainline 7.1 kernel (lk2nd + extlinux) on the General Mobile GM 5 Plus (`shamrock`, MSM8952).
+> mainline 7.3.8 kernel (lk2nd + extlinux) on the General Mobile GM 5 Plus (`shamrock`, MSM8952).
 > Display needed `CONFIG_REGULATOR_QCOM_LABIBB=y`; the modem crash-loops unless `ipa` is
 > blacklisted; Wi-Fi is stable when locked to 2.4 GHz. Charging and the fuel gauge are patched for a
-> 5900 mAh LiHV replacement battery and a worn USB port. The rear camera (IMX258) works; a new
-> S5K3L2 driver for the front camera is included (untested). See the status table below.
+> 5900 mAh LiHV replacement battery and a worn USB port. Both cameras work: rear IMX258 and
+> front Samsung S5K3L2 with a new V4L2 driver written for this phone. The msm89x7 / shamrock tree
+> was ported from 7.1.3 to Linux 7.3.8. See the status table below.
 
 <p align="center">
   <img src="docs/ekran/panel-onizleme.png" width="300" alt="Ekran paneli">
@@ -36,7 +37,7 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
 | Wi-Fi / Bluetooth | Qualcomm WCN36xx (802.11 a/b/g/n/ac) | ✅ `wcn36xx` (Wi-Fi), Bluetooth denenmedi |
 | Modem | Qualcomm LTE (MPSS) | ❌ kapalı (`ipa` çöküyor) |
 | Arka kamera | Sony **IMX258** 13 MP, DW9800W odak motoru, GT24C64 EEPROM, çift LED flaş | ✅ `imx258` + `qcom-camss` (CSIPHY0) |
-| Ön kamera | Samsung **S5K3L2** 13 MP (OLQBA28 modülü), BU64297 odak motoru, GT24C16 EEPROM | 🧪 yeni `s5k3l2` sürücüsü (CSIPHY1) |
+| Ön kamera | Samsung **S5K3L2** 13 MP (OLQBA28 modülü), BU64297 odak motoru, GT24C16 EEPROM | ✅ yeni `s5k3l2` sürücüsü (CSIPHY1) |
 | Kamera arayüzü | Qualcomm CAMSS: CSIPHY, CSID, ISPIF, VFE; CCI I2C | ✅ `qcom-camss`, `i2c-qcom-cci` |
 | Ses | WCD (PM8950 analog kodek) + AW8738 hoparlör amplifikatörü | ⚠️ kart var, ses yok |
 | Tuşlar | Güç, ses açma/kısma | ✅ `gpio-keys`, `pm8941-pwrkey` |
@@ -62,14 +63,19 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
 | Modem | ❌ Kapalı | IPA assert ile ~60 sn'de bir çöküyor → `ipa` engellendi |
 | Dokunmatik (Goodix GT970) | ✅ Çalışıyor | `event3`; ekran ışığını uyandırıyor |
 | Arka kamera (Sony IMX258) | ✅ Çalışıyor | Ham Bayer; [`scripts/kamera.py`](scripts/kamera.py) ile fotoğraf |
-| Ön kamera (Samsung S5K3L2) | 🧪 Sürücü yazıldı | Yeni sürücü, telefonda henüz denenmedi → [docs/on-kamera.md](docs/on-kamera.md) |
+| Ön kamera (Samsung S5K3L2) | ✅ Çalışıyor | Yeni sürücü (bu depoda); kimlik 0x30C2, 2104×1560 ham Bayer → [docs/on-kamera.md](docs/on-kamera.md) |
 | Ekran paneli | ✅ Çalışıyor | Pil grafiği, işlemci, ağ ([`scripts/gm5-panel.py`](scripts/gm5-panel.py)) |
 
 ## Kullanılan yazılım
 
-- **Çekirdek:** Linux 7.1.3, MSM89x7 ağacı — Muzaffer Kadir (kadir1243) ve topluluğun MSM8952
-  mainline çalışması. Çekirdek listesinde: *"Add Initial Support For MSM8952, Add General Mobile
-  Shamrock"* serisi.
+- **Çekirdek:** Linux **7.3.8** + MSM8952/shamrock değişiklikleri.
+  - Temel: Muzaffer Kadir'in (kadir1243) msm89x7 mainline ağacı.
+  - GM 5 Plus düzeltmeleri (WCNSS, ses, cihaz tanımı): bukkitcraft/linux `shamrock-fixes` dalı
+    (kadir1243 ağacının üzerine kurulu).
+  - Bu depodaki eklemeler: 7.1.3 → 7.3.8 taşıma (13 çakışma çözüldü), pil/şarj yaması, S5K3L2 ön
+    kamera sürücüsü → [`kernel/7.3/`](kernel/7.3/)
+  - Önceki 7.1.3 yamaları: [`kernel/0001`](kernel/0001-gm5plus-5000mah-pil-ve-sarj.patch),
+    [`kernel/0002`](kernel/0002-gm5plus-on-kamera-s5k3l2.patch)
 - **Dağıtım:** postmarketOS (edge, systemd), konsol arayüzü.
 - **Açılış:** `lk2nd-msm8952` + extlinux.
 
@@ -201,6 +207,21 @@ amixer -c0 cset name="HPHR" Switch
 amixer -c0 cset name="Speaker Switch" on
 ```
 
+## Çekirdeği derleme (RTX / güçlü bilgisayar)
+
+Dell gibi zayıf bir dizüstünde tam çekirdek derlemesi 1,5–2 saat sürüyor. Ryzen 5 3600'de 15–25 dakika.
+
+| Betik | Ne yapar |
+|---|---|
+| [`tools/rtx-cekirdek-derle.sh`](tools/rtx-cekirdek-derle.sh) | Ubuntu'da 7.3.8 + yamayı GCC ile derler (Image.gz, dtb, modüller) |
+| [`tools/yeni-cekirdek-dene.sh`](tools/yeni-cekirdek-dene.sh) | Yeni çekirdeği telefona yazmadan `fastboot boot` ile bir kez dener |
+| [`tools/cekirdek-7.3-kalici.sh`](tools/cekirdek-7.3-kalici.sh) | pmaports paketini 7.3.8'e geçirir ve kurar (`--geri` ile 7.1.3'e döner) |
+| [`tools/rtx-pmbootstrap.sh`](tools/rtx-pmbootstrap.sh) | pmbootstrap ortamını RTX'e taşır, paketi orada derleyip kurar (tmux) |
+
+RTX'te pmbootstrap için Ubuntu 22.04'te ayrıca `python3-tomli` ve `kpartx` gerekiyor. RTX'in imza
+anahtarı (`~/pmbootstrap-gm5/config_abuild/*.rsa.pub`) **aynı dosya adıyla** telefonun
+`/etc/apk/keys/` klasörüne kopyalanmalı, yoksa `apk` paketi "UNTRUSTED signature" diye reddeder.
+
 ## Kurulum
 
 1. Bootloader kilidini aç, bölümleri yedekle (özellikle `modem`, `persist`, `modemst1/2`, `fsg`).
@@ -262,5 +283,7 @@ libmmcamera register table extraction, raw Bayer capture with v4l2-ctl, Android 
 
 ## Teşekkürler
 
-- Muzaffer Kadir (kadir1243): MSM8952 / shamrock mainline çalışması
+- Muzaffer Kadir (kadir1243): msm89x7 / MSM8952 mainline çekirdek ağacı
+- bukkitcraft: `shamrock-fixes` dalı — GM 5 Plus için WCNSS, ses ve cihaz tanımı düzeltmeleri
+- Linaro (Vladimir Zapolskiy): S5K3L2 sürücüsünün temel aldığı S5K3M5 sürücüsü
 - postmarketOS ve msm8916-mainline toplulukları (lk2nd, wcn36xx, qcom sürücüleri)

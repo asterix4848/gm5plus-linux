@@ -4,7 +4,9 @@ GM 5 Plus'ın ön kamerası Samsung **S5K3L2** (13 MP, 4208×3120). Mainline çe
 için sürücü yok. [`kernel/0002-gm5plus-on-kamera-s5k3l2.patch`](../kernel/0002-gm5plus-on-kamera-s5k3l2.patch)
 yeni bir `s5k3l2` V4L2 sürücüsü ve gerekli DTS eklerini getiriyor.
 
-> ⚠️ **Durum:** Sürücü derleniyor ve DTS doğrulandı, ama telefonda **henüz denenmedi**.
+> ✅ **Durum (19 Aralık 2026):** Linux 7.3.8'de çalışıyor. `S5K3L2 found, chip id 0x30c2`;
+> 2104×1560 RAW10 akış, otomatik pozlama ile %18 parlaklıkta fotoğraf alındı.
+> İlk denemede MCLK1 19,2 MHz geliyordu; sürücü ve DTS artık 24 MHz'e ayarlıyor.
 
 ## Bilgiler nereden geldi
 
