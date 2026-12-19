@@ -76,6 +76,8 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
     kamera sürücüsü → [`kernel/7.3/`](kernel/7.3/)
   - Önceki 7.1.3 yamaları: [`kernel/0001`](kernel/0001-gm5plus-5000mah-pil-ve-sarj.patch),
     [`kernel/0002`](kernel/0002-gm5plus-on-kamera-s5k3l2.patch)
+- **Kurulu paket (19 Aralık 2026):** `linux-generalmobile-shamrock-7.3.8-r0`, çekirdek `7.3.8-msm89x7`.
+  Ekran, Wi-Fi, pil/şarj, dokunmatik ve iki kamera bu sürümde doğrulandı.
 - **Dağıtım:** postmarketOS (edge, systemd), konsol arayüzü.
 - **Açılış:** `lk2nd-msm8952` + extlinux.
 
