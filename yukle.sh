@@ -54,7 +54,7 @@ fi
 rsync -a --delete --exclude .git --exclude yukle.sh "$HERE/" "$WORK/"
 cp "$HERE/yukle.sh" "$WORK/"
 # guvenlik: firmware / vendor dosyalari girmesin
-find "$WORK" -path "$WORK/.git" -prune -o \( -name '*.so' -o -name '*.mbn' -o -name '*.b0*' -o -name '*.mdt' -o -name '*.env' \) -print -delete
+find "$WORK" -not -path "$WORK/.git/*" -type f \( -name '*.so' -o -name '*.mbn' -o -name '*.b0*' -o -name '*.mdt' -o -name '*.env' \) -print -delete
 cd "$WORK"
 git add -A
 if git diff --cached --quiet; then
