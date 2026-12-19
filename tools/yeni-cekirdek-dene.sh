@@ -10,7 +10,7 @@ RTX=${RTX:-kamil@kamil-MS-7B86.local}
 PHONE=${PHONE:-kamil@192.168.1.34}
 IS=$HOME/gm5plus-test; mkdir -p "$IS"; cd "$IS"
 
-command -v fastboot >/dev/null && command -v mkbootimg >/dev/null || sudo apt-get install -y -qq fastboot mkbootimg
+command -v fastboot >/dev/null && command -v abootimg >/dev/null || sudo apt-get install -y -qq fastboot abootimg
 
 echo "== 1) cekirdek paketi RTX'ten aliniyor"
 TGZ=$(ssh "$RTX" 'ls -t ~/projeler/gm5plus-cekirdek/gm5plus-cekirdek-*.tar.gz | head -1')
@@ -29,9 +29,12 @@ scp -q "$PHONE:/boot/initramfs" initramfs
 CMDLINE=$(ssh "$PHONE" "grep -m1 -i append /boot/extlinux/extlinux.conf" | sed 's/^[[:space:]]*[Aa][Pp][Pp][Ee][Nn][Dd][[:space:]]*//')
 echo "   acilis satiri: $CMDLINE"
 cat cikti/Image.gz cikti/msm8952-generalmobile-shamrock.dtb > Image.gz-dtb
-mkbootimg --kernel Image.gz-dtb --ramdisk initramfs --cmdline "$CMDLINE" \
-    --base 0x80000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
-    --tags_offset 0x00000100 --pagesize 2048 -o "test-$SURUM.img"
+# Ubuntu/Mint'teki mkbootimg paketi bozuk (gki modulu eksik); abootimg kullaniliyor
+rm -f "test-$SURUM.img"
+abootimg --create "test-$SURUM.img" -k Image.gz-dtb -r initramfs \
+    -c "pagesize=0x800" -c "kerneladdr=0x80008000" -c "ramdiskaddr=0x81000000" \
+    -c "secondaddr=0x80f00000" -c "tagsaddr=0x80000100" -c "name=gm5plus-7.3" \
+    -c "cmdline=$CMDLINE"
 ls -la "test-$SURUM.img"
 
 echo
