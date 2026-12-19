@@ -5,8 +5,9 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
 
 > **English summary:** Notes, fixes and helper scripts for running postmarketOS with a
 > mainline 7.3.8 kernel (lk2nd + extlinux) on the General Mobile GM 5 Plus (`shamrock`, MSM8952).
-> Display needed `CONFIG_REGULATOR_QCOM_LABIBB=y`; the modem crash-loops unless `ipa` is
-> blacklisted; Wi-Fi is stable when locked to 2.4 GHz. Charging and the fuel gauge are patched for a
+> Display needed `CONFIG_REGULATOR_QCOM_LABIBB=y`; on 7.1.3 the modem crash-looped unless `ipa` was
+> blacklisted (on 7.3.8 with the new `ipa2_lite` driver it runs without crashes); Bluetooth and the
+> SSC sensors (accelerometer, gyroscope, magnetometer, proximity) work; Wi-Fi is stable when locked to 2.4 GHz. Charging and the fuel gauge are patched for a
 > 5900 mAh LiHV replacement battery and a worn USB port. Both cameras work: rear IMX258 and
 > front Samsung S5K3L2 with a new V4L2 driver written for this phone. The msm89x7 / shamrock tree
 > was ported from 7.1.3 to Linux 7.3.8. See the status table below.
@@ -34,14 +35,16 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
 | Şarj | PMI8950 SMBCHG, USB Type-C, Quick Charge 3.0 | ✅ `qcom-smbchg` (yamalı) |
 | Pil ölçer | PMI8950 fuel gauge | ✅ `pmi8994_fg` (yamalı) |
 | Pil | Orijinal 3100 mAh Li-Po → yerine Xiaomi **BN62** 5900 mAh LiHV (4,45 V) | ✅ DTS pil düğümü |
-| Wi-Fi / Bluetooth | Qualcomm WCN36xx (802.11 a/b/g/n/ac) | ✅ `wcn36xx` (Wi-Fi), Bluetooth denenmedi |
-| Modem | Qualcomm LTE (MPSS) | ❌ kapalı (`ipa` çöküyor) |
+| Wi-Fi / Bluetooth | Qualcomm WCN36xx (802.11 a/b/g/n/ac) | ✅ `wcn36xx` (Wi-Fi), ✅ Bluetooth (`bluez`) |
+| Modem | Qualcomm LTE (MPSS) | ✅ 7.3.8'de çalışıyor (`ipa2_lite`, çökme yok); mobil veri denenmedi |
 | Arka kamera | Sony **IMX258** 13 MP, DW9800W odak motoru, GT24C64 EEPROM, çift LED flaş | ✅ `imx258` + `qcom-camss` (CSIPHY0) |
 | Ön kamera | Samsung **S5K3L2** 13 MP (OLQBA28 modülü), BU64297 odak motoru, GT24C16 EEPROM | ✅ yeni `s5k3l2` sürücüsü (CSIPHY1) |
 | Kamera arayüzü | Qualcomm CAMSS: CSIPHY, CSID, ISPIF, VFE; CCI I2C | ✅ `qcom-camss`, `i2c-qcom-cci` |
 | Ses | WCD (PM8950 analog kodek) + AW8738 hoparlör amplifikatörü | ⚠️ kart var, ses yok |
 | Tuşlar | Güç, ses açma/kısma | ✅ `gpio-keys`, `pm8941-pwrkey` |
-| Konum, sensörler | GPS/GLONASS, ivmeölçer, yakınlık, ışık | ❔ denenmedi |
+| Sensörler | İvmeölçer, jiroskop, manyetometre, yakınlık (Snapdragon Sensor Core, SMGR) | ✅ `qcom-smgr-*` IIO, ~200/sn |
+| Konum | GPS/GLONASS | ❔ denenmedi |
+| LED ve titreşim | RGB bildirim LED'i, titreşim motoru | ✅ `red/green/blue:status`, input titreşim |
 | Bağlantı noktası | USB Type-C (USB 2.0, gadget ile USB ağ) | ✅ `ci_hdrc` / configfs |
 | Açılış | Stok aboot (kilidi açık) → **lk2nd** → extlinux | ✅ |
 
@@ -60,7 +63,11 @@ General Mobile GM 5 Plus (Snapdragon 617 / MSM8952) telefonunu **mainline Linux 
 | Ses kartı | ⚠️ Kısmen | Kart ve DAPM yolu açılıyor, hoparlörden henüz ses yok |
 | Şarj (smbchg) | ✅ Çalışıyor | Yama ile: tanınmayan portta AICL, 1,8 A girişe kadar (+1 A pile) |
 | Pil ölçer | ✅ Çalışıyor | Yama ile: 5900 mAh LiHV pil, yüzde gerilimden hesaplanıyor |
-| Modem | ❌ Kapalı | IPA assert ile ~60 sn'de bir çöküyor → `ipa` engellendi |
+| Modem | ✅ Çalışıyor (7.3.8) | 7.1.3'te IPA assert ile çöküyordu; 7.3.8'deki `ipa2_lite` ile çökme yok |
+| Bluetooth | ✅ Çalışıyor | `bluez` ile denetleyici görünüyor |
+| Sensörler | ✅ Çalışıyor | İvmeölçer, jiroskop, manyetometre, yakınlık → [`scripts/sensor-oku.py`](scripts/sensor-oku.py) |
+| LED, titreşim, flaş | ✅ Çalışıyor | RGB durum LED'i, titreşim, iki beyaz flaş |
+| microSD | ❔ Denenmedi | Kart takılı değildi |
 | Dokunmatik (Goodix GT970) | ✅ Çalışıyor | `event3`; ekran ışığını uyandırıyor |
 | Arka kamera (Sony IMX258) | ✅ Çalışıyor | Ham Bayer; [`scripts/kamera.py`](scripts/kamera.py) ile fotoğraf |
 | Ön kamera (Samsung S5K3L2) | ✅ Çalışıyor | Yeni sürücü (bu depoda); kimlik 0x30C2, 2104×1560 ham Bayer → [docs/on-kamera.md](docs/on-kamera.md) |
@@ -94,7 +101,10 @@ CONFIG_REGULATOR_QCOM_LABIBB=y
 
 → [`config/kernel-config.fragment`](config/kernel-config.fragment)
 
-### 2. Modem çökme döngüsü
+### 2. Modem çökme döngüsü (7.1.3)
+
+> **7.3.8'de gerek kalmadı:** yeni `ipa2_lite` sürücüsüyle modem çalışıyor ve çökmüyor.
+> Aşağıdaki engelleme sadece 7.1.3 için.
 
 Modem (MPSS) yaklaşık her 60 saniyede şu hatayla çöküp yeniden başlıyor:
 
@@ -264,6 +274,11 @@ Telefondan alınan görüntüler [`docs/ekran/`](docs/ekran/) klasöründe.
 | Boşta tüketim (ekran kapalı) | ~420 mA |
 | Ekran ışığı | ~570 mA |
 | Şarj (yeni kablo) | giriş 1,8 A, pile +1,04 A |
+| Wi-Fi (7.3.8) | −50 dBm, 90 Mbit/s (802.11n, 40 MHz) |
+| Sensör hızları | ivmeölçer ~200/sn, jiroskop ~195/sn, manyetometre ~50/sn, yakınlık ~12/sn |
+
+Tüm donanımı tek komutla kontrol etmek için: [`scripts/donanim-test.sh`](scripts/donanim-test.sh)
+(`sudo apk add bash` gerekir).
 
 ## Anahtar kelimeler (Keywords)
 
